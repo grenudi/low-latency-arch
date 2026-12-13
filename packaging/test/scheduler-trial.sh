@@ -65,10 +65,13 @@ background() {
   sleep 5
   for d in "${!before[@]}"; do
     case "$d" in */"$gu"/) continue ;; esac
+    # the desktop itself (audio, compositor, EasyEffects) is listed but not counted as load to hold
+    local desk=0
+    case "$d" in */session.slice/*/ | */app-com.github.wwmm.easyeffects*/) desk=1 ;; esac
     after="$(awk '$1 == "usage_usec" { print $2 }' "$d/cpu.stat" 2> /dev/null || echo "${before[$d]}")"
     # milli-cores over the 5 s
     local m=$(((after - ${before[$d]}) / 5000))
-    total=$((total + m))
+    [ "$desk" = 1 ] || total=$((total + m))
     [ "$m" -ge 100 ] && list="$list $(basename "$d")=$((m / 10))%"
   done
   echo "$total|$list"
@@ -103,7 +106,7 @@ build() { # NAME docker|cargo - 70 s of the same clean build
   fi
 }
 part() { # NAME docker|cargo
-  timeout -k 5 90 pw-top -b > "$out/$1.pwtop" 2>&1 &
+  timeout -k 5 90 stdbuf -oL pw-top -b > "$out/$1.pwtop" 2>&1 &
   local top=$!
   mark "start $1 $(power) scheduler=$(sched) user.slice-weight=$(cat /sys/fs/cgroup/user.slice/cpu.weight) load=$2-build-$n-jobs $(counters)"
   echo "== PART $1 ($(sched), $2 build): 70 s."
@@ -120,11 +123,11 @@ docker image inspect rust:1-alpine > /dev/null 2>&1 || { echo "No rust:1-alpine 
 echo "Looking at what else uses the CPU now (5 s)..."
 bg="$(background)"
 if [ "${bg%%|*}" -ge 500 ]; then
-  echo "background load: $((${bg%%|*} / 10))% of one CPU outside the game -${bg#*|} - results not clean."
+  echo "background load: $((${bg%%|*} / 10))% of one CPU outside the game and the desktop (busiest:${bg#*|}) - results not clean."
   echo "Hold those first (builds, agents, the conveyor), or go on anyway: Enter goes on, Ctrl-C stops (nothing is changed yet)."
   read -r _
 else
-  echo "background: $((${bg%%|*} / 10))% of one CPU outside the game - clean enough."
+  echo "background: $((${bg%%|*} / 10))% of one CPU outside the game and the desktop - clean enough."
 fi
 echo "Total about $minutes minutes ($setups). Press Shift+F4, then Shift+F2, once each, at the start. That's all."
 echo "Your password, once, for switching the scheduler and the top-level weight:"
@@ -154,7 +157,7 @@ echo ">>> PRESS Shift_L+F2 NOW - once. Then just play; no more keys."
 sleep 8
 
 if want BASE; then
-  timeout -k 5 80 pw-top -b > "$out/BASE.pwtop" 2>&1 &
+  timeout -k 5 80 stdbuf -oL pw-top -b > "$out/BASE.pwtop" 2>&1 &
   top=$!
   mark "start BASE load=none $(power) scheduler=$(sched) $(counters)"
   echo "== PART BASE (the game alone): 60 s."
