@@ -1,0 +1,13 @@
+1797117555.137406033 00:19:15.138 trial v5 game-scope=/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-steam-app553850-1207006.scope
+1797117565.140433477 00:19:25.142 told to press Shift_L+F4
+1797117571.148966554 00:19:31.152 told to press Shift_L+F2 (one recording starts)
+1797117579.165026108 00:19:39.166 start BASE game=10000 audio=10000 load=none scheduler=no scx scheduler running
+1797117639.172842622 00:20:39.173 end BASE
+1797117639.221712605 00:20:39.223 start A game=100 audio=100 load=12-threads scheduler=no scx scheduler running
+1797117719.411041267 00:21:59.413 end A
+1797117719.450713358 00:21:59.451 start B game=10000 audio=10000 load=12-threads scheduler=no scx scheduler running
+1797117799.664513152 00:23:19.666 end B
+1797117802.739185133 00:23:22.743 start C game=10000 audio=10000 load=12-threads scheduler=running Lavd in Gaming mode
+1797117882.912006906 00:24:42.913 end C
+1797117882.983693019 00:24:42.984 scheduler back: no scx scheduler running
+1797117883.034177340 00:24:43.036 restored

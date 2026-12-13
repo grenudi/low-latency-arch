@@ -24,13 +24,57 @@ idle, the rest gets it all.
 
 ## Why these, measured
 
-On a 12-thread desktop under a load on every thread (grenudi/one-research, research `sagf-trial-v5`,
-decision `2026-12-13-sagf-kept-setup`): the game at default settings ran 19 fps with two thirds of its
-frames over 50 ms; with these weights 36 fps; with the weights and `scx_lavd` in gaming mode 35 fps with
-a p99 frame time of 45 ms and 0.26% spikes. The same game alone: 48 fps. Sound had no playback xruns
-under any load measured: its deadline path is already real-time (PipeWire with rtkit); the weight keeps
-its non-real-time helpers (WirePlumber, pipewire-pulse) fed. Nice levels and ananicy rules do not cross
-cgroups, so between a game and other load only the cgroup weight and the scheduler decide.
+A 12-thread desktop (Ryzen 5 3600, GTX 1080, CachyOS) running Helldivers 2 capped at 48 fps, with
+`sha256sum` on every CPU thread beside it. With nothing changed, the game loses most of its frames.
+The weights bring the frame rate back, and `scx_lavd` takes out the long frames that the weights alone
+leave. The numbers below are drawn from the logs. Nice levels and ananicy rules do not cross cgroups, so
+between a game and other load only the cgroup weight and the scheduler decide.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="results/charts/summary-dark.svg">
+  <img alt="Median frames per second, 99th-percentile frame time and frames over 50 ms for each setup of trials v5 and v6" src="results/charts/summary-light.svg">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="results/charts/timeline-dark.svg">
+  <img alt="The longest frame of every half second over trials v5 and v6, each setup shaded" src="results/charts/timeline-light.svg">
+</picture>
+
+<!-- sagf-charts:numbers (written by charts/: cargo run -- write) -->
+In trial v5, under the load: nothing changed, **18 fps** and a 99th-percentile frame time of **105 ms**; with the weights alone 35 fps but still 115 ms; with the weights and scx_lavd gaming **34 fps and 45 ms**. In trial v6, with the packages installed: **46 fps and 38 ms**, against 48 fps with the game alone.
+
+| Trial | Setup | Median frame time (fps) | 99th percentile | Frames over 50 ms |
+|---|---|---|---|---|
+| v5 BASE | Game alone | 20.8 ms (48.0) | 27.8 ms | 0% |
+| v5 A | Full load, nothing changed | 55.0 ms (18.2) | 105.3 ms | 68% |
+| v5 B | Full load, weights 10000 | 28.9 ms (34.6) | 115.2 ms | 8% |
+| v5 C | Full load, weights + scx_lavd gaming | 29.6 ms (33.7) | 44.7 ms | 0.26% |
+| v6 BASE | Game alone, packages installed | 20.8 ms (48.0) | 21.2 ms | 0% |
+| v6 P | Full load, packages installed | 21.9 ms (45.6) | 37.7 ms | 0.07% |
+| v6 Q | Full load, + game keeps one CCX (not packaged) | 20.8 ms (48.0) | 38.6 ms | 0.16% |
+<!-- /sagf-charts:numbers -->
+
+**Sound.** From the trial runs' pw-top captures, kept in grenudi/one-research beside the same logs (not
+rederived here): the output device had no errors in any part (pw-top's ERR, before and after each part).
+The game's microphone stream did: v5 A +2, B 0, C +32; v6 game alone +13, P +46, Q +93. EasyEffects'
+sink and source had none in v6. Why capture errors grow under `scx_lavd` is an open question
+(grenudi/one-research, backlog `sagf-gap-under-full-load`); playback, which is what you hear, stays clean.
+
+**What to keep in mind.**
+- One run per setup, and the game's scenes were not controlled; v6's game-alone part was a lighter scene.
+  Compare within a trial: v5's setups one by one, v6's installed packages against the game alone. The
+  same setup ran faster in v6 (P) than in v5 (C), in a different scene, after a reboot with the packages
+  in place.
+- During v6's P and Q another job was flashing a phone over USB on the same machine.
+- Q, the game keeping one CCX of CPUs to itself, was measured but is not packaged: it gained little over
+  P (decision `2026-12-13-no-core-reservation` in grenudi/one-research).
+
+**Reproduce.** The logs are in [`results/`](results): MangoHud's CSV and the trial's `phases.txt`, as
+[`packaging/test/frametime-trial.sh`](packaging/test/frametime-trial.sh) writes them. Each part's window
+is its start and end from `phases.txt`, less 5 s at each end; the log's own start comes from its file
+name, to the second. The charts, the sentence and the table above are drawn from them by
+[`charts/`](charts): `cargo run -- write` there; CI fails when what is committed is not what the logs
+give. Median is the N/2-th of the sorted frame times, p99 the 0.99·N-th.
 
 ## Install
 

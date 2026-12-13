@@ -1,0 +1,12 @@
+[package]
+name = "sagf-charts"
+version = "0.1.0"
+edition = "2024"
+license = "0BSD"
+description = "The README's charts of the sound-and-games-first trials, drawn from their MangoHud logs"
+publish = false
+
+[dependencies]
+argenv-resolve = "0.6.1"
+flate2 = "1"
+serde = { version = "1", features = ["derive"] }
