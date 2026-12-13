@@ -1,0 +1,12 @@
+1797188466.654095223 20:01:06.654 trial v6 game=app-steam-app553850-12957.scope weight=10000 scheduler=running Lavd in Gaming mode
+1797188476.656503071 20:01:16.657 told to press Shift_L+F4
+1797188482.659307236 20:01:22.660 told to press Shift_L+F2 (one recording starts)
+1797188490.665762403 20:01:30.666 start BASE load=none scheduler=running Lavd in Gaming mode
+1797188550.669261028 20:02:30.670 end BASE
+1797188550.699837146 20:02:30.701 start P load=12-threads scheduler=running Lavd in Gaming mode game-cpus=all partition=none
+1797188630.969918475 20:03:50.971 end P load-cpus= scheduler=running Lavd in Gaming mode
+1797188633.397171931 20:03:53.398 partition: game=root game-cpus=3-5,9-11 others(app.slice)=0-2,6-8 system.slice=0-2,6-8
+1797188633.411086775 20:03:53.412 start Q load=12-threads scheduler=running Lavd in Gaming mode game-cpus=3-5,9-11 partition=root
+1797188713.465767351 20:05:13.466 end Q load-cpus=0-2,6-8 scheduler=running Lavd in Gaming mode
+1797188713.672030319 20:05:13.673 unpartitioned: game partition=member game-cpus=0-11
+1797188713.926098154 20:05:13.927 restored: game partition= game cpus= scheduler=running Lavd in Gaming mode

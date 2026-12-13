@@ -6,6 +6,7 @@ name: CI
 # /etc/scx_loader.toml names scx_lavd in Gaming mode and keeps an admin's change.
 # Job readme: the README's install, turn-it-on and undo lines run as pasted, from the live [grenudi]
 # (packaging/test/readme.sh).
+# Job charts: charts/ (Rust) checked, and results/charts/*.svg exactly what it draws from results/'s logs.
 
 on:
   pull_request:
@@ -79,3 +80,20 @@ jobs:
           timeout -k 30s 1200 docker exec lla-readme timeout 1140 bash /r/packaging/test/readme.sh /r/README.md || rc=$?
           docker rm -f lla-readme >/dev/null
           exit "$rc"
+
+  charts:
+    name: the README's charts, drawn from the trials' logs
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: charts
+    steps:
+      - uses: actions/checkout@v7
+      - name: fmt, clippy and the tests (the research lead's numbers from the same logs)
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+      - name: The committed charts are what the logs draw
+        run: cargo run --locked -q -- check
