@@ -42,6 +42,28 @@ top_weight() { # N
   [ "$1" != 100 ] || sudo -n systemctl set-property --runtime user.slice CPUWeight=
 }
 layered_off() { sudo -n pkill -x scx_layered 2> /dev/null || true; sleep 2; }
+# CPU time a cgroup has used, in microseconds (cgroup v2 cpu.stat); 0 when it is gone
+usec() { awk '$1 == "usage_usec" { print $2 }' "/sys/fs/cgroup/$1/cpu.stat" 2> /dev/null || echo 0; }
+# the raw counters a part's background is computed from afterwards: background = system + app - game - build
+counters() { echo "usec: system=$(usec system.slice) app=$(usec "$ub/app.slice") session=$(usec "$ub/session.slice") game=$(usec "$ub/app.slice/$gu")"; }
+# before anything changes: what else uses the CPU now, over 5 s - every cgroup but the game, by its own counter
+background() {
+  local d before after total=0 list=""
+  declare -A before
+  for d in /sys/fs/cgroup/system.slice/*/ "/sys/fs/cgroup/$ub/app.slice"/*/ "/sys/fs/cgroup/$ub/session.slice"/*/ "/sys/fs/cgroup/$ub/background.slice"/*/; do
+    [ -f "$d/cpu.stat" ] && before["$d"]="$(awk '$1 == "usage_usec" { print $2 }' "$d/cpu.stat")"
+  done
+  sleep 5
+  for d in "${!before[@]}"; do
+    case "$d" in */"$gu"/) continue ;; esac
+    after="$(awk '$1 == "usage_usec" { print $2 }' "$d/cpu.stat" 2> /dev/null || echo "${before[$d]}")"
+    # milli-cores over the 5 s
+    local m=$(((after - ${before[$d]}) / 5000))
+    total=$((total + m))
+    [ "$m" -ge 100 ] && list="$list $(basename "$d")=$((m / 10))%"
+  done
+  echo "$total|$list"
+}
 restore() {
   [ -f "$mh.lla-trial" ] && mv "$mh.lla-trial" "$mh"
   systemctl --user stop lla-trial-build.scope 2> /dev/null || true
@@ -58,20 +80,25 @@ build() { # NAME docker|cargo - 70 s of the same clean build
     docker run -d --rm --init --name lla-trial-build -v "$ws:/src:ro" -v "$HOME/.cargo/registry:/usr/local/cargo/registry:ro" \
       --tmpfs /tgt:exec,size=8g -w /src rust:1-alpine cargo build --release --offline --jobs "$n" --target-dir /tgt > /dev/null
     sleep 70
+    mark "build-usec $1 $(usec "system.slice/docker-$(docker inspect -f '{{.Id}}' lla-trial-build 2> /dev/null).scope")"
     docker logs lla-trial-build > "$out/$1.build" 2>&1 || true
     docker rm -f lla-trial-build > /dev/null 2>&1 || true
   else
-    (cd "$ws" && systemd-run --user --scope --quiet --collect --unit=lla-trial-build -p RuntimeMaxSec=70 \
-      cargo build --release --offline --jobs "$n" --target-dir "$tgt" > "$out/$1.build" 2>&1) || true
+    (cd "$ws" && systemd-run --user --scope --quiet --collect --unit=lla-trial-build \
+      cargo build --release --offline --jobs "$n" --target-dir "$tgt" > "$out/$1.build" 2>&1) &
+    sleep 70
+    mark "build-usec $1 $(usec "$ub/app.slice/lla-trial-build.scope")"
+    systemctl --user stop lla-trial-build.scope 2> /dev/null || true
+    wait || true
   fi
 }
 part() { # NAME docker|cargo
   pw-top -b > "$out/$1.pwtop" 2>&1 &
   local top=$!
-  mark "start $1 $(power) scheduler=$(sched) user.slice-weight=$(cat /sys/fs/cgroup/user.slice/cpu.weight) load=$2-build-$n-jobs"
+  mark "start $1 $(power) scheduler=$(sched) user.slice-weight=$(cat /sys/fs/cgroup/user.slice/cpu.weight) load=$2-build-$n-jobs $(counters)"
   echo "== PART $1 ($(sched), $2 build): 70 s."
   build "$1" "$2"
-  mark "end $1 crates-compiled=$(grep -c '^ *Compiling' "$out/$1.build" || true)"
+  mark "end $1 crates-compiled=$(grep -c '^ *Compiling' "$out/$1.build" || true) $(counters)"
   kill "$top" 2> /dev/null || true
   sudo -n true 2> /dev/null || true # keeps the password fresh, so nothing asks again inside the game
 }
@@ -80,6 +107,15 @@ part() { # NAME docker|cargo
 [ -f "$mh" ] || { echo "No $mh: MangoHud's config is needed for its log settings." >&2; exit 1; }
 docker image inspect rust:1-alpine > /dev/null 2>&1 || { echo "No rust:1-alpine image: docker pull rust:1-alpine first." >&2; exit 1; }
 [ "$(powerprofilesctl get 2> /dev/null)" = performance ] || echo "Note: the power profile is $(powerprofilesctl get 2> /dev/null), not performance - is the game launched with game-performance? The run records it as it is."
+echo "Looking at what else uses the CPU now (5 s)..."
+bg="$(background)"
+if [ "${bg%%|*}" -ge 500 ]; then
+  echo "background load: $((${bg%%|*} / 10))% of one CPU outside the game -${bg#*|} - results not clean."
+  echo "Hold those first (builds, agents, the conveyor), or go on anyway: Enter goes on, Ctrl-C stops (nothing is changed yet)."
+  read -r _
+else
+  echo "background: $((${bg%%|*} / 10))% of one CPU outside the game - clean enough."
+fi
 echo "Total about 9.5 minutes. Press Shift+F4, then Shift+F2, once each, at the start. That's all."
 echo "Your password, once, for switching the scheduler and the top-level weight:"
 sudo -v
@@ -97,7 +133,7 @@ cat > "$out/layered.json" << EOF
     "kind": { "Open": { "preempt": false, "weight": 100, "slice_us": 20000 } } }
 ]
 EOF
-mark "trial real-builds game=$gu scheduler=$(sched) workspace=$ws cpus=$n"
+mark "trial real-builds game=$gu scheduler=$(sched) workspace=$ws cpus=$n background-at-start=${bg%%|*}milli-cores${bg#*|}"
 echo "Now go to the game (steady scene)."
 sleep 10
 mark "told to press Shift_L+F4"
@@ -109,10 +145,10 @@ sleep 8
 
 pw-top -b > "$out/BASE.pwtop" 2>&1 &
 top=$!
-mark "start BASE load=none $(power) scheduler=$(sched)"
+mark "start BASE load=none $(power) scheduler=$(sched) $(counters)"
 echo "== PART BASE (the game alone): 60 s."
 sleep 60
-mark "end BASE"
+mark "end BASE $(counters)"
 kill "$top" 2> /dev/null || true
 sudo -n true 2> /dev/null || true
 
