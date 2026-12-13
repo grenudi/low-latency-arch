@@ -1,0 +1,24 @@
+# proton-wine-low-latency for [grenudi]: every game Steam starts, with its Proton/Wine processes, at the
+# top cgroup weight (CPUWeight and IOWeight 10000), so it keeps its CPU time and I/O under load on every
+# CPU. Steam starts each game in its own user scope, app-steam-app<ID>-<PID>.scope; the prefix drop-in
+# app-steam-.scope.d reaches every one (systemd.unit(5), "prefix" drop-ins). Only that drop-in, the
+# system-wide form of the trial measured in grenudi/one-research (decision 2026-12-13-sagf-kept-setup).
+pkgname=proton-wine-low-latency
+pkgver=1
+pkgrel=1
+pkgdesc="Steam's games, with Proton and Wine, at the top CPU and I/O weight, for games under load"
+arch=('any')
+url='https://github.com/grenudi/low-latency-arch'
+license=('0BSD')
+depends=('systemd')
+optdepends=('steam: starts each game in the scope this weights')
+_tag="${pkgname}-v${pkgver}-${pkgrel}"
+source=("50-low-latency.conf::https://raw.githubusercontent.com/grenudi/low-latency-arch/${_tag}/packaging/arch/${pkgname}/50-low-latency.conf"
+        "LICENSE::https://raw.githubusercontent.com/grenudi/low-latency-arch/${_tag}/LICENSE")
+sha256sums=('d697115e51e8792e5459c0036a49cd8a27de6f01d3f93c0a0fd0c58ab084f3c7'
+            '9ea51a7a2af69d3ddd393adb30a2b2a17869a37274df704d918e5c66b306cfbf')
+
+package() {
+  install -Dm644 50-low-latency.conf "${pkgdir}/usr/lib/systemd/user/app-steam-.scope.d/50-low-latency.conf"
+  install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+}
