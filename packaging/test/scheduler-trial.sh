@@ -18,12 +18,21 @@
 # container's tmpfs; the container is removed.
 # Logs: ~/.local/share/low-latency-arch/trial/DATE/ (the MangoHud CSV, phases.txt, pw-top and build output per part).
 #
-# usage: scheduler-trial.sh run CARGO_WORKSPACE   (e.g. a rust-analyzer clone)
+# usage: scheduler-trial.sh run CARGO_WORKSPACE [SETUP...]   (a rust-analyzer clone; SETUP: BASE LAVD TOP LAYERED,
+#        all four when none is named - e.g. "run ~/rust-analyzer BASE TOP LAYERED" to redo only those)
 set -euo pipefail
 export LC_ALL=C
-[ "${1:-}" = run ] && [ -n "${2:-}" ] || { sed -n '2,23p' "$0"; exit 2; }
+[ "${1:-}" = run ] && [ -n "${2:-}" ] || { sed -n '2,22p' "$0"; exit 2; }
 ws="$(readlink -f "$2")"
 [ -f "$ws/Cargo.toml" ] || { echo "$ws holds no Cargo.toml." >&2; exit 2; }
+shift 2
+setups="${*:-BASE LAVD TOP LAYERED}"
+for s in $setups; do
+  case "$s" in BASE | LAVD | TOP | LAYERED) ;; *) echo "Unknown setup $s: BASE, LAVD, TOP or LAYERED." >&2; exit 2 ;; esac
+done
+want() { case " $setups " in *" $1 "*) return 0 ;; esac; return 1; }
+# about 74 s per loaded part, two parts per setup; 60 s for BASE; 25 s to start
+minutes=$(((25 + $(want BASE && echo 60 || echo 0) + 148 * $(echo "$setups" | tr ' ' '\n' | grep -cv BASE)) / 60 + 1))
 
 out="$HOME/.local/share/low-latency-arch/trial/$(date +%Y%m%d-%H%M%S)"
 ph="$out/phases.txt"
@@ -86,14 +95,15 @@ build() { # NAME docker|cargo - 70 s of the same clean build
   else
     (cd "$ws" && systemd-run --user --scope --quiet --collect --unit=lla-trial-build \
       cargo build --release --offline --jobs "$n" --target-dir "$tgt" > "$out/$1.build" 2>&1) &
+    local bp=$!
     sleep 70
     mark "build-usec $1 $(usec "$ub/app.slice/lla-trial-build.scope")"
     systemctl --user stop lla-trial-build.scope 2> /dev/null || true
-    wait || true
+    wait "$bp" || true
   fi
 }
 part() { # NAME docker|cargo
-  pw-top -b > "$out/$1.pwtop" 2>&1 &
+  timeout -k 5 90 pw-top -b > "$out/$1.pwtop" 2>&1 &
   local top=$!
   mark "start $1 $(power) scheduler=$(sched) user.slice-weight=$(cat /sys/fs/cgroup/user.slice/cpu.weight) load=$2-build-$n-jobs $(counters)"
   echo "== PART $1 ($(sched), $2 build): 70 s."
@@ -116,13 +126,13 @@ if [ "${bg%%|*}" -ge 500 ]; then
 else
   echo "background: $((${bg%%|*} / 10))% of one CPU outside the game - clean enough."
 fi
-echo "Total about 9.5 minutes. Press Shift+F4, then Shift+F2, once each, at the start. That's all."
+echo "Total about $minutes minutes ($setups). Press Shift+F4, then Shift+F2, once each, at the start. That's all."
 echo "Your password, once, for switching the scheduler and the top-level weight:"
 sudo -v
 mkdir -p "$out"
 cp "$mh" "$mh.lla-trial"
 trap restore EXIT INT TERM
-printf '\n%s\n%s\n%s\n' "output_folder=$out" 'log_duration=630' 'toggle_logging=Shift_L+F2' >> "$mh"
+printf '\n%s\n%s\n%s\n' "output_folder=$out" "log_duration=$((minutes * 60 + 60))" 'toggle_logging=Shift_L+F2' >> "$mh"
 cat > "$out/layered.json" << EOF
 [
   { "name": "interactive", "comment": "Steam games and the session (audio, compositor): first, whatever else runs",
@@ -133,7 +143,7 @@ cat > "$out/layered.json" << EOF
     "kind": { "Open": { "preempt": false, "weight": 100, "slice_us": 20000 } } }
 ]
 EOF
-mark "trial real-builds game=$gu scheduler=$(sched) workspace=$ws cpus=$n background-at-start=${bg%%|*}milli-cores${bg#*|}"
+mark "trial real-builds setups=$setups game=$gu scheduler=$(sched) workspace=$ws cpus=$n background-at-start=${bg%%|*}milli-cores${bg#*|}"
 echo "Now go to the game (steady scene)."
 sleep 10
 mark "told to press Shift_L+F4"
@@ -143,31 +153,40 @@ mark "told to press Shift_L+F2 (one recording starts)"
 echo ">>> PRESS Shift_L+F2 NOW - once. Then just play; no more keys."
 sleep 8
 
-pw-top -b > "$out/BASE.pwtop" 2>&1 &
-top=$!
-mark "start BASE load=none $(power) scheduler=$(sched) $(counters)"
-echo "== PART BASE (the game alone): 60 s."
-sleep 60
-mark "end BASE $(counters)"
-kill "$top" 2> /dev/null || true
-sudo -n true 2> /dev/null || true
+if want BASE; then
+  timeout -k 5 80 pw-top -b > "$out/BASE.pwtop" 2>&1 &
+  top=$!
+  mark "start BASE load=none $(power) scheduler=$(sched) $(counters)"
+  echo "== PART BASE (the game alone): 60 s."
+  sleep 60
+  mark "end BASE $(counters)"
+  kill "$top" 2> /dev/null || true
+  sudo -n true 2> /dev/null || true
+fi
 
-part LAVD-DOCKER docker
-part LAVD-CARGO cargo
+if want LAVD; then
+  part LAVD-DOCKER docker
+  part LAVD-CARGO cargo
+fi
 
-sudo -n scxctl stop > /dev/null 2>&1 || true
-top_weight 10000
-sleep 2
-part TOP-DOCKER docker
-part TOP-CARGO cargo
-top_weight 100
+if want TOP; then
+  sudo -n scxctl stop > /dev/null 2>&1 || true
+  top_weight 10000
+  sleep 2
+  part TOP-DOCKER docker
+  part TOP-CARGO cargo
+  top_weight 100
+fi
 
-sudo -n sh -c "scx_layered f:$out/layered.json > $out/layered.log 2>&1 &"
-sleep 4
-case "$(cat /sys/kernel/sched_ext/root/ops 2> /dev/null)" in layered*) ;; *) mark "scx_layered did not start: $(tail -3 "$out/layered.log" | tr '\n' ' ')" ;; esac
-part LAYERED-DOCKER docker
-part LAYERED-CARGO cargo
-layered_off
+if want LAYERED; then
+  sudo -n scxctl stop > /dev/null 2>&1 || true
+  sudo -n sh -c "scx_layered f:$out/layered.json > $out/layered.log 2>&1 &"
+  sleep 4
+  case "$(cat /sys/kernel/sched_ext/root/ops 2> /dev/null)" in layered*) ;; *) mark "scx_layered did not start: $(tail -3 "$out/layered.log" | tr '\n' ' ')" ;; esac
+  part LAYERED-DOCKER docker
+  part LAYERED-CARGO cargo
+  layered_off
+fi
 
 echo
 echo "== ALL DONE. You can stop playing for the test; MangoHud stops its log by itself. Logs in $out."
