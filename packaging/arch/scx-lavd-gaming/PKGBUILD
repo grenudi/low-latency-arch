@@ -1,0 +1,24 @@
+# scx-lavd-gaming for [grenudi]: scx_lavd in its gaming mode as the CPU scheduler scx_loader starts at
+# boot, as /etc/scx_loader.toml - the file scx_loader reads (after /etc/scx_loader/config.toml) and
+# CachyOS Kernel Manager's scheduler page writes. A backup file: an admin's change is kept, an update
+# lands beside it as .pacnew. Enabling scx_loader.service is the admin's one step, as on Arch a package
+# enables nothing (decision 2026-12-13-scheduler-as-scx-loader-config in grenudi/one-research).
+pkgname=scx-lavd-gaming
+pkgver=1
+pkgrel=1
+pkgdesc='scx_lavd in gaming mode as the boot-time CPU scheduler of scx_loader'
+arch=('any')
+url='https://github.com/grenudi/low-latency-arch'
+license=('0BSD')
+depends=('scx-tools' 'scx-scheds')
+backup=('etc/scx_loader.toml')
+_tag="${pkgname}-v${pkgver}-${pkgrel}"
+source=("scx_loader.toml::https://raw.githubusercontent.com/grenudi/low-latency-arch/${_tag}/packaging/arch/${pkgname}/scx_loader.toml"
+        "LICENSE::https://raw.githubusercontent.com/grenudi/low-latency-arch/${_tag}/LICENSE")
+sha256sums=('ae1ce938b1d9abd9c65a30d28280f87e499bfa3df64f1b0bb3e9208d1b4773e5'
+            '9ea51a7a2af69d3ddd393adb30a2b2a17869a37274df704d918e5c66b306cfbf')
+
+package() {
+  install -Dm644 scx_loader.toml "${pkgdir}/etc/scx_loader.toml"
+  install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+}

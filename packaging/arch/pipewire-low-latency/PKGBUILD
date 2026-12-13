@@ -1,0 +1,26 @@
+# pipewire-low-latency for [grenudi]: PipeWire, its PulseAudio server and WirePlumber at the top cgroup
+# weight (CPUWeight and IOWeight 10000), so sound keeps its CPU time and I/O under load on every CPU.
+# Only systemd user drop-ins, the system-wide form of the trial measured in grenudi/one-research
+# (decision 2026-12-13-sagf-kept-setup). The drop-in, beside this file, is fetched from this release's tag.
+pkgname=pipewire-low-latency
+pkgver=1
+pkgrel=1
+pkgdesc='PipeWire, pipewire-pulse and WirePlumber at the top CPU and I/O weight, for sound under load'
+arch=('any')
+url='https://github.com/grenudi/low-latency-arch'
+license=('0BSD')
+depends=('pipewire' 'wireplumber' 'systemd')
+optdepends=('pipewire-pulse: its service gets the same weight')
+_tag="${pkgname}-v${pkgver}-${pkgrel}"
+source=("50-low-latency.conf::https://raw.githubusercontent.com/grenudi/low-latency-arch/${_tag}/packaging/arch/${pkgname}/50-low-latency.conf"
+        "LICENSE::https://raw.githubusercontent.com/grenudi/low-latency-arch/${_tag}/LICENSE")
+sha256sums=('bcf0763a5e3dc90c828187a62518011c72a71da6edf481dc9e9dec338a1347f7'
+            '9ea51a7a2af69d3ddd393adb30a2b2a17869a37274df704d918e5c66b306cfbf')
+
+package() {
+  local unit
+  for unit in pipewire pipewire-pulse wireplumber; do
+    install -Dm644 50-low-latency.conf "${pkgdir}/usr/lib/systemd/user/${unit}.service.d/50-low-latency.conf"
+  done
+  install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+}

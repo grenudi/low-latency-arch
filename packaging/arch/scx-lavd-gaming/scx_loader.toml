@@ -1,0 +1,6 @@
+# scx-lavd-gaming (grenudi/low-latency-arch): the CPU scheduler scx_loader starts at boot - scx_lavd in
+# its gaming mode (scx_loader's own flags for that mode). Kept as yours when you change it (pacman
+# leaves an update beside it as .pacnew); CachyOS Kernel Manager's scheduler page writes this file too.
+# Needs scx_loader enabled once: sudo systemctl enable --now scx_loader.service
+default_sched = "scx_lavd"
+default_mode = "Gaming"

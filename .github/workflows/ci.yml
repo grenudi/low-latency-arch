@@ -1,0 +1,64 @@
+name: CI
+
+# Builds the three packages from this tree's PKGBUILDs (the files beside them, not the tag's) in a clean
+# Arch container, then proves them in another booted with systemd (packaging/test/prove.sh): installed
+# by pacman, PipeWire's services and a game's scope read cpu.weight 10000 from their cgroups, and
+# /etc/scx_loader.toml names scx_lavd in Gaming mode and keeps an admin's change.
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: build and prove the packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build them, in a clean Arch container
+        run: |
+          mkdir -p out
+          # shellcheck disable=SC2016 # the script is the container's, expanded there
+          timeout -k 30s 900 docker run --rm --init --name lla-build -v "$PWD:/src:ro" -v "$PWD/out:/out" \
+            archlinux:latest bash -euo pipefail -c '
+            pacman -Syu --noconfirm --needed base-devel sudo >/dev/null
+            useradd -m builder
+            echo "builder ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/builder
+            cp -r /src/packaging/arch /home/builder/b
+            for d in /home/builder/b/*/; do cp /src/LICENSE "$d"; done
+            chown -R builder: /home/builder/b
+            for d in /home/builder/b/*/; do sudo -Hu builder bash -euo pipefail -c "cd $d && makepkg -s --noconfirm"; done
+            cp /home/builder/b/*/*.pkg.tar.zst /out/'
+          ls -l out
+      - name: Each PKGBUILD alone fetches its files by URL, as the conveyor will (this commit for the tag)
+        env:
+          REF: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          # shellcheck disable=SC2016 # the script is the container's, expanded there
+          timeout -k 30s 600 docker run --rm --init --name lla-sources -e REF -v "$PWD/packaging/arch:/arch:ro" \
+            archlinux:latest bash -euo pipefail -c '
+            pacman -Syu --noconfirm --needed base-devel >/dev/null
+            useradd -m builder
+            for p in /arch/*/; do
+              n="$(basename "$p")"; mkdir "/home/builder/$n"
+              # the release tag the PKGBUILD names, replaced by this commit: the same files, by the same URL form
+              sed "s|^_tag=.*|_tag=$REF|" "$p/PKGBUILD" > "/home/builder/$n/PKGBUILD"
+              chown -R builder: "/home/builder/$n"
+              su builder -c "cd ~/$n && makepkg --verifysource --noconfirm" || { echo "$n: its sources by URL fail" >&2; exit 1; }
+            done'
+      - name: Prove them, in a clean Arch container booted with systemd
+        run: |
+          timeout -k 30s 60 docker run -d --name lla-prove --privileged --cgroupns=private --tmpfs /run --tmpfs /tmp \
+            -v "$PWD/out:/p:ro" -v "$PWD/packaging/test:/t:ro" archlinux:latest /usr/lib/systemd/systemd
+          rc=0
+          timeout -k 30s 900 docker exec lla-prove timeout 840 bash /t/prove.sh /p || rc=$?
+          docker rm -f lla-prove >/dev/null
+          exit "$rc"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: low-latency-packages
+          path: out/*.pkg.tar.zst
