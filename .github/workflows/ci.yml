@@ -1,9 +1,11 @@
 name: CI
 
-# Builds the three packages from this tree's PKGBUILDs (the files beside them, not the tag's) in a clean
+# Job package: builds the three packages from this tree's PKGBUILDs (the files beside them, not the tag's) in a clean
 # Arch container, then proves them in another booted with systemd (packaging/test/prove.sh): installed
 # by pacman, PipeWire's services and a game's scope read cpu.weight 10000 from their cgroups, and
 # /etc/scx_loader.toml names scx_lavd in Gaming mode and keeps an admin's change.
+# Job readme: the README's install, turn-it-on and undo lines run as pasted, from the live [grenudi]
+# (packaging/test/readme.sh).
 
 on:
   pull_request:
@@ -62,3 +64,18 @@ jobs:
         with:
           name: low-latency-packages
           path: out/*.pkg.tar.zst
+
+  readme:
+    name: the README's install lines, as pasted
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Run the README's repo-pacman, turn-it-on and undo blocks, in a clean Arch container booted with systemd
+        run: |
+          timeout -k 30s 60 docker run -d --name lla-readme --privileged --cgroupns=private --tmpfs /run --tmpfs /tmp \
+            -v "$PWD:/r:ro" archlinux:latest /usr/lib/systemd/systemd
+          rc=0
+          timeout -k 30s 1200 docker exec lla-readme timeout 1140 bash /r/packaging/test/readme.sh /r/README.md || rc=$?
+          docker rm -f lla-readme >/dev/null
+          exit "$rc"

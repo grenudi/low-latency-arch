@@ -34,68 +34,50 @@ cgroups, so between a game and other load only the cgroup weight and the schedul
 
 ## Install
 
-### In one paste
+Add the repository once, then updates come with the rest of your system:
 
-Paste this into a terminal as your own user (it asks for your password through `sudo`). It trusts
-`[grenudi]`'s key, adds `[grenudi]` to `/etc/pacman.conf` only if that section is not there yet, moves an
-existing `/etc/scx_loader.toml` aside with the date in its name, installs the three packages (with
-`pacman -Syu`, the Arch way: the rest of the system is brought up to date with them), enables
-`scx_loader`, and restarts your PipeWire services so the weights take effect now. Running it again
-changes nothing more.
-
+<!-- snippet:repo-pacman -->
 ```sh
-curl -fsSL https://grenudi.github.io/arch-repository/key.asc -o /tmp/grenudi-repo.asc &&
-sudo pacman-key --add /tmp/grenudi-repo.asc &&
-sudo pacman-key --lsign-key 9D20247C632A47A6AEEA6753C388B6405FCCD5BE &&
-{ grep -qx '\[grenudi\]' /etc/pacman.conf ||
-  printf '\n[grenudi]\nServer = https://grenudi.github.io/arch-repository/$arch\nSigLevel = Required\n' | sudo tee -a /etc/pacman.conf >/dev/null; } &&
-{ [ ! -e /etc/scx_loader.toml ] || pacman -Qqo /etc/scx_loader.toml >/dev/null 2>&1 ||
-  sudo mv -v /etc/scx_loader.toml "/etc/scx_loader.toml.before-scx-lavd-gaming.$(date +%Y-%m-%d-%H%M%S)"; } &&
-sudo pacman -Syu --needed pipewire-low-latency proton-wine-low-latency scx-lavd-gaming &&
-sudo systemctl enable --now scx_loader.service &&
-systemctl --user daemon-reload &&
-systemctl --user restart pipewire.service pipewire-pulse.service wireplumber.service &&
-echo 'Sound and games first: installed. After the next reboot, `scxctl get` says: running Lavd in Gaming mode.'
+curl -fsSL https://grenudi.github.io/arch-repository/key.asc -o /tmp/grenudi-repo.asc
+sudo pacman-key --add /tmp/grenudi-repo.asc
+sudo pacman-key --lsign-key 9D20247C632A47A6AEEA6753C388B6405FCCD5BE
+grep -qx '\[grenudi\]' /etc/pacman.conf || printf '\n[grenudi]\nServer = https://grenudi.github.io/arch-repository/$arch\nSigLevel = Required\n' | sudo tee -a /etc/pacman.conf
+[ ! -e /etc/scx_loader.toml ] || pacman -Qqo /etc/scx_loader.toml >/dev/null 2>&1 || sudo mv -v /etc/scx_loader.toml /etc/scx_loader.toml.before-scx-lavd-gaming.$(date +%Y-%m-%d-%H%M%S)
+sudo pacman -Syu --needed pipewire-low-latency proton-wine-low-latency scx-lavd-gaming
 ```
 
-Undo, in one paste (`[grenudi]` and its key stay; an `/etc/scx_loader.toml` you had before is still
-beside it, under its dated name):
+- `[grenudi]` is the shared repository of [grenudi/arch-repository](https://github.com/grenudi/arch-repository),
+  with its one key. Its section is added only if `/etc/pacman.conf` does not have it yet, so pasting
+  this again never adds a second copy.
+- An `/etc/scx_loader.toml` you already have (CachyOS Kernel Manager's scheduler page writes it) would
+  stop pacman on the conflict: it is moved aside first, under a dated name, and stays there.
+- `-Syu` rather than `-Sy`: Arch does not support installing from a refreshed database without the
+  upgrade that goes with it (a partial upgrade), so the rest of the system comes up to date too.
 
+Installing changes nothing else: like every Arch package, these start nothing by themselves. That is the
+next step.
+
+## Turn it on
+
+<!-- snippet:turn-it-on -->
 ```sh
-sudo systemctl disable --now scx_loader.service &&
-sudo pacman -R pipewire-low-latency proton-wine-low-latency scx-lavd-gaming &&
-systemctl --user daemon-reload &&
-systemctl --user restart pipewire.service pipewire-pulse.service wireplumber.service &&
-echo 'Sound and games first: removed. An /etc/scx_loader.toml you had before is beside it as /etc/scx_loader.toml.before-scx-lavd-gaming.*'
-```
-
-Both are tested in clean Arch systems booted with systemd, with `[grenudi]` absent and with it already
-present (twice), and with an earlier `/etc/scx_loader.toml` in place.
-
-### Step by step
-
-If `[grenudi]` is not in your `/etc/pacman.conf` yet, add it first; the lines are in
-[grenudi/arch-repository's README](https://github.com/grenudi/arch-repository#use-it) (one key, trusted
-once). Then:
-
-```sh
-sudo pacman -Syu pipewire-low-latency proton-wine-low-latency scx-lavd-gaming
 sudo systemctl enable --now scx_loader.service
 systemctl --user daemon-reload
+systemctl --user restart pipewire.service pipewire-pulse.service wireplumber.service
 ```
 
-- The weights take effect for each service at its next start (log out and in, or
-  `systemctl --user restart pipewire pipewire-pulse wireplumber`), and for each game at its start.
-- `scx_loader.service` is enabled by you, once: on Arch a package ships units and leaves enabling them
-  to the admin. It reads `/etc/scx_loader.toml` and starts `scx_lavd --performance --pinned-slice-us 500`
-  (scx_loader's own flags for Gaming mode). Leave `scx.service` (the other loader, `/etc/default/scx`)
-  disabled: two loaders would fight over the one scheduler slot.
-- Any kernel with sched_ext (Arch's and CachyOS's have it since 6.12) runs `scx_lavd`.
-- If `/etc/scx_loader.toml` already exists (CachyOS Kernel Manager's scheduler page writes it), pacman
-  stops on the conflict: move it aside first, then install.
+- `scx_loader` starts the scheduler now and at every boot: it reads `/etc/scx_loader.toml` and runs
+  `scx_lavd --performance --pinned-slice-us 500` (scx_loader's own flags for Gaming mode). Leave
+  `scx.service` (the other loader, `/etc/default/scx`) disabled: two loaders would fight over the one
+  scheduler slot. Any kernel with sched_ext (Arch's and CachyOS's have it since 6.12) runs `scx_lavd`.
+- The restart gives PipeWire's services their weight now; each game gets it when it starts.
 
 To check it took (as your user, no root): `packaging/test/check.sh weights scheduler` from this
 repository. After a reboot, `scxctl get` says `running Lavd in Gaming mode`.
+
+CI runs both blocks above as they are written, in a clean Arch system booted with systemd whose
+`pacman.conf` already has `[grenudi]` twice and which has an earlier `/etc/scx_loader.toml`, then the
+check ([`packaging/test/readme.sh`](packaging/test/readme.sh)).
 
 ## Changing or undoing it
 
@@ -103,8 +85,16 @@ repository. After a reboot, `scxctl get` says `running Lavd in Gaming mode`.
   Your file is kept on updates (a `backup` file: a new one lands beside it as `.pacnew`).
 - Another weight for one service: your own drop-in of the same name in `/etc/systemd/user/NAME.d/`
   takes the place of the packaged one.
-- Undo: `sudo pacman -R pipewire-low-latency proton-wine-low-latency scx-lavd-gaming`, then
-  `sudo systemctl disable --now scx_loader.service` and `systemctl --user daemon-reload`.
+- Undo (`[grenudi]` and its key stay; an earlier `/etc/scx_loader.toml` is still beside it, under its
+  dated name):
+
+<!-- snippet:undo -->
+```sh
+sudo systemctl disable --now scx_loader.service
+sudo pacman -R pipewire-low-latency proton-wine-low-latency scx-lavd-gaming
+systemctl --user daemon-reload
+systemctl --user restart pipewire.service pipewire-pulse.service wireplumber.service
+```
 
 ## How it is made
 
