@@ -34,12 +34,52 @@ cgroups, so between a game and other load only the cgroup weight and the schedul
 
 ## Install
 
+### In one paste
+
+Paste this into a terminal as your own user (it asks for your password through `sudo`). It trusts
+`[grenudi]`'s key, adds `[grenudi]` to `/etc/pacman.conf` only if that section is not there yet, moves an
+existing `/etc/scx_loader.toml` aside with the date in its name, installs the three packages (with
+`pacman -Syu`, the Arch way: the rest of the system is brought up to date with them), enables
+`scx_loader`, and restarts your PipeWire services so the weights take effect now. Running it again
+changes nothing more.
+
+```sh
+curl -fsSL https://grenudi.github.io/arch-repository/key.asc -o /tmp/grenudi-repo.asc &&
+sudo pacman-key --add /tmp/grenudi-repo.asc &&
+sudo pacman-key --lsign-key 9D20247C632A47A6AEEA6753C388B6405FCCD5BE &&
+{ grep -qx '\[grenudi\]' /etc/pacman.conf ||
+  printf '\n[grenudi]\nServer = https://grenudi.github.io/arch-repository/$arch\nSigLevel = Required\n' | sudo tee -a /etc/pacman.conf >/dev/null; } &&
+{ [ ! -e /etc/scx_loader.toml ] || pacman -Qqo /etc/scx_loader.toml >/dev/null 2>&1 ||
+  sudo mv -v /etc/scx_loader.toml "/etc/scx_loader.toml.before-scx-lavd-gaming.$(date +%Y-%m-%d-%H%M%S)"; } &&
+sudo pacman -Syu --needed pipewire-low-latency proton-wine-low-latency scx-lavd-gaming &&
+sudo systemctl enable --now scx_loader.service &&
+systemctl --user daemon-reload &&
+systemctl --user restart pipewire.service pipewire-pulse.service wireplumber.service &&
+echo 'Sound and games first: installed. After the next reboot, `scxctl get` says: running Lavd in Gaming mode.'
+```
+
+Undo, in one paste (`[grenudi]` and its key stay; an `/etc/scx_loader.toml` you had before is still
+beside it, under its dated name):
+
+```sh
+sudo systemctl disable --now scx_loader.service &&
+sudo pacman -R pipewire-low-latency proton-wine-low-latency scx-lavd-gaming &&
+systemctl --user daemon-reload &&
+systemctl --user restart pipewire.service pipewire-pulse.service wireplumber.service &&
+echo 'Sound and games first: removed. An /etc/scx_loader.toml you had before is beside it as /etc/scx_loader.toml.before-scx-lavd-gaming.*'
+```
+
+Both are tested in clean Arch systems booted with systemd, with `[grenudi]` absent and with it already
+present (twice), and with an earlier `/etc/scx_loader.toml` in place.
+
+### Step by step
+
 If `[grenudi]` is not in your `/etc/pacman.conf` yet, add it first; the lines are in
 [grenudi/arch-repository's README](https://github.com/grenudi/arch-repository#use-it) (one key, trusted
 once). Then:
 
 ```sh
-sudo pacman -Sy pipewire-low-latency proton-wine-low-latency scx-lavd-gaming
+sudo pacman -Syu pipewire-low-latency proton-wine-low-latency scx-lavd-gaming
 sudo systemctl enable --now scx_loader.service
 systemctl --user daemon-reload
 ```
